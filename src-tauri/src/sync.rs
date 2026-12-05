@@ -32,9 +32,11 @@ pub struct RemoteFile {
 }
 pub struct RemoteContent {
     pub content: String,
-    /// 强 WebDAV ETag / GitHub blob SHA，和返回内容属于同一版本。
+    /// 用于条件写入的 WebDAV ETag 或 GitHub blob SHA，与返回内容属于同一版本。
     pub revision: Option<String>,
 }
+const MISSING_REMOTE_REVISION: &str = "缺少可用的远程文件版本标识，已保留现有文件";
+
 /// Both backends expose version-checked writes, keeping reconciliation independent
 /// of transport. An existing file without a usable revision cannot be overwritten.
 pub trait RemoteStore: Send + Sync {
@@ -185,24 +187,25 @@ pub async fn push_all_to_remote<S: RemoteStore>(
                 report.skipped += 1;
                 return Ok::<(), String>(());
             }
-            if let Some(remote) = &remote {
-                if baseline.get(&rel) != Some(&remote.content) || remote.revision.is_none() {
-                    record_conflict(local_dir, &rel, &remote.content, &mut report)?;
+            let expected = match &remote {
+                Some(remote) => {
+                    if baseline.get(&rel) != Some(&remote.content) {
+                        record_conflict(local_dir, &rel, &remote.content, &mut report)?;
+                        return Ok(());
+                    }
+                    Some(remote.revision.as_deref().ok_or(MISSING_REMOTE_REVISION)?)
+                }
+                None if baseline.contains_key(&rel) => {
+                    report.conflicts += 1;
+                    report.errors.push(format!(
+                        "{rel}: 远程文件已删除，已保留本地文件，未自动重新上传"
+                    ));
                     return Ok(());
                 }
-            } else if baseline.contains_key(&rel) {
-                report.conflicts += 1;
-                report.errors.push(format!(
-                    "{rel}: 远程文件已删除，已保留本地文件，未自动重新上传"
-                ));
-                return Ok(());
-            }
+                None => None,
+            };
             match store
-                .upload_checked(
-                    &rel,
-                    local.clone().into_bytes(),
-                    remote.as_ref().and_then(|r| r.revision.as_deref()),
-                )
+                .upload_checked(&rel, local.clone().into_bytes(), expected)
                 .await
             {
                 Ok(()) => {
@@ -247,11 +250,11 @@ pub async fn push_all_to_remote<S: RemoteStore>(
             if let Some(remote) = store.fetch(&rel).await? {
                 // Without an exact common baseline, equal byte length cannot
                 // prove this is still the version the user deleted.
-                let unchanged = baseline.get(&rel) == Some(&remote.content);
-                let Some(revision) = remote.revision.as_deref().filter(|_| unchanged) else {
+                if baseline.get(&rel) != Some(&remote.content) {
                     record_conflict(local_dir, &rel, &remote.content, &mut report)?;
                     return Ok(());
-                };
+                }
+                let revision = remote.revision.as_deref().ok_or(MISSING_REMOTE_REVISION)?;
                 store.delete_checked(&rel, revision).await?;
             }
             crate::store::mark_tombstone_done(local_dir, &rel, target_key)

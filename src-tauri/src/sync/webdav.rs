@@ -228,7 +228,7 @@ impl RemoteStore for WebDavStore {
             .headers()
             .get(reqwest::header::ETAG)
             .and_then(|v| v.to_str().ok())
-            .filter(|tag| tag.starts_with('"') && tag.ends_with('"'))
+            .filter(|tag| usable_etag(tag))
             .map(str::to_owned);
         let content =
             String::from_utf8(response.bytes().await.map_err(|e| e.to_string())?.to_vec())
@@ -311,6 +311,20 @@ impl RemoteStore for WebDavStore {
 // ────────────────────────────────────────────────
 // 辅助函数
 // ────────────────────────────────────────────────
+
+fn usable_etag(tag: &str) -> bool {
+    if let Some(opaque) = tag.strip_prefix('"').and_then(|tag| tag.strip_suffix('"')) {
+        return opaque
+            .bytes()
+            .all(|byte| matches!(byte, 0x21 | 0x23..=0x7e));
+    }
+    // 坚果云 GET 会返回不带引号的 ETag。保留原值给 If-Match，拒绝弱标签、通配符和列表。
+    !tag.is_empty()
+        && tag.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(byte, b'-' | b'_' | b'.' | b':' | b'+' | b'/' | b'=')
+        })
+}
 
 /// 规范化远程路径：去首尾斜杠
 fn sanitize_remote_path(s: &str) -> String {
@@ -399,6 +413,23 @@ fn urlencoding_decode(input: &str) -> Option<String> {
 #[cfg(test)]
 mod transport_tests {
     use super::*;
+
+    #[test]
+    fn accepts_only_single_usable_etags() {
+        for tag in ["version-123", "\"version-123\"", "\"\""] {
+            assert!(usable_etag(tag), "{tag:?}");
+        }
+        for tag in [
+            "",
+            "*",
+            "W/\"version-123\"",
+            "\"one\", \"two\"",
+            "one,two",
+            "\"",
+        ] {
+            assert!(!usable_etag(tag), "{tag:?}");
+        }
+    }
 
     #[test]
     fn test_sanitize_remote_path() {
@@ -660,6 +691,7 @@ mod tests {
     fn upload_uses_preconditions_and_preserves_a_concurrent_remote_edit() {
         let dir = TestDir::new();
         let server = MockDav::new(&[("a.md", b"base")]);
+        server.state.lock().unwrap().bare_etag = true;
         run(pull_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
         std::fs::write(dir.0.join("a.md"), b"local edit").unwrap();
         server.state.lock().unwrap().race_on_put = true;
@@ -674,7 +706,28 @@ mod tests {
     }
 
     #[test]
-    fn upload_without_etag_refuses_existing_remote_overwrite() {
+    fn local_only_edit_uploads_with_nutstore_bare_etag() {
+        let rel = "编程/phase.md";
+        let dir = TestDir::new();
+        let server = MockDav::new(&[(rel, b"base")]);
+        server.state.lock().unwrap().bare_etag = true;
+        let initial = run(pull_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
+        assert_eq!(initial.downloaded, 1, "{initial:?}");
+        std::fs::write(dir.0.join(rel), b"local edit").unwrap();
+
+        let report = run(push_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
+        assert_eq!(report.uploaded, 1, "{report:?}");
+        assert_eq!(report.conflicts, 0);
+        assert!(report.errors.is_empty());
+        assert_eq!(server.state.lock().unwrap().files[rel], b"local edit");
+
+        let repeat = run(push_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
+        assert_eq!(repeat.skipped, 1, "{repeat:?}");
+        assert!(repeat.errors.is_empty());
+    }
+
+    #[test]
+    fn upload_without_etag_reports_version_check_failure_without_conflict_copy() {
         let dir = TestDir::new();
         let server = MockDav::new(&[("a.md", b"base")]);
         run(pull_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
@@ -682,8 +735,21 @@ mod tests {
         server.state.lock().unwrap().omit_etag = true;
         let report = run(push_with_client(&server.client(), "PromptPocket", &dir.0)).unwrap();
         assert_eq!(report.uploaded, 0);
-        assert_eq!(report.conflicts, 1);
+        assert_eq!(report.conflicts, 0);
+        assert_eq!(report.errors.len(), 1);
+        assert!(
+            report.errors[0].contains("缺少可用的远程文件版本标识"),
+            "{report:?}"
+        );
         assert_eq!(server.state.lock().unwrap().files["a.md"], b"base");
+        assert!(!server
+            .state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .any(|r| r.starts_with("PUT ")));
+        assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 2);
     }
 
     fn run<T>(future: impl std::future::Future<Output = T>) -> T {
@@ -721,6 +787,17 @@ mod tests {
         failed_get: HashSet<String>,
         race_on_put: bool,
         omit_etag: bool,
+        bare_etag: bool,
+    }
+    impl DavState {
+        fn etag(&self, bytes: &[u8]) -> String {
+            let hash = fnv1a_hash(bytes);
+            if self.bare_etag {
+                hash.to_string()
+            } else {
+                format!("\"{hash}\"")
+            }
+        }
     }
     struct MockDav {
         host: String,
@@ -812,7 +889,7 @@ mod tests {
                         "GET" => match state.files.get(rel) {
                             Some(bytes) => {
                                 if !state.omit_etag {
-                                    extra = format!("ETag: \"{}\"\r\n", fnv1a_hash(bytes));
+                                    extra = format!("ETag: {}\r\n", state.etag(bytes));
                                 }
                                 bytes.clone()
                             }
@@ -826,10 +903,7 @@ mod tests {
                                 state.race_on_put = false;
                                 state.files.insert(rel.into(), b"concurrent edit".to_vec());
                             }
-                            let current = state
-                                .files
-                                .get(rel)
-                                .map(|b| format!("\"{}\"", fnv1a_hash(b)));
+                            let current = state.files.get(rel).map(|bytes| state.etag(bytes));
                             let allowed = match headers.get("if-match") {
                                 Some(tag) => current.as_ref() == Some(tag),
                                 None => {

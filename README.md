@@ -1,6 +1,6 @@
 # Prompt Pocket
 
-用全局快捷键唤出桌面提示词库，搜索、填写模板并复制。提示词保存为本地 Markdown 文件，可选手动同步到 GitHub 或坚果云。支持 Windows、macOS 和 Linux。
+Prompt Pocket 是一个桌面提示词库。在任意应用中按下全局快捷键，就能搜索提示词、填写模板并复制使用。提示词以 Markdown 文件保存在本机，可按需手动同步到坚果云或 GitHub。
 
 [下载安装](https://github.com/techdou/prompt-pocket/releases/latest) · [项目网站](https://techdou.github.io/prompt-pocket/) · [反馈问题](https://github.com/techdou/prompt-pocket/issues) · [English](#english)
 
@@ -8,7 +8,7 @@
 
 ## 下载安装
 
-从 [最新版 Release](https://github.com/techdou/prompt-pocket/releases/latest) 选择安装包。
+从 [GitHub Releases](https://github.com/techdou/prompt-pocket/releases/latest) 下载适合当前系统的安装包。
 
 | 平台 | 安装包 |
 | --- | --- |
@@ -45,15 +45,24 @@ Windows 自动粘贴失败时，应用会发送系统通知，并在下次唤起
 | macOS | `~/Library/Application Support/com.promptpocket.app/PromptPocket/` |
 | Linux | `~/.config/com.promptpocket.app/PromptPocket/` |
 
-提示词按分类目录保存为 `.md` 文件。可用文本编辑器维护，程序兼容 `copyMode` 和 `copy_mode` 两种 frontmatter 键。
+提示词按分类目录保存为 `.md` 文件，可以用文本编辑器打开和维护。文件开头的 Markdown 元数据兼容 `copyMode` 和 `copy_mode` 两种写法。
 
-同步在设置中手动发起。可以选择 GitHub 存档或坚果云 WebDAV，发生分歧时保留冲突副本。GitHub 令牌和 WebDAV 应用密码由系统凭据库管理，请在应用内配置。
+在「同步设置」中选择后端，填写配置并测试连接，再手动发起上传或下载。
+
+| 后端 | 需要填写 |
+| --- | --- |
+| 坚果云 | 账号、在坚果云第三方应用管理中生成的 WebDAV 应用密码、远程目录 |
+| GitHub 存档 | 仓库 `owner/repo`、分支、可选目录、拥有目标仓库内容读写权限的访问令牌 |
+
+同步发现本地和云端内容分歧时会保留冲突副本。应用通过系统凭据库保存应用密码和访问令牌。GitHub 存档会把提示词写入你选定的仓库，涉及私密内容时请使用私有仓库。
 
 ## 本地开发
 
 需要 Node.js 22.6+、Rust 1.89+ 和对应平台的 [Tauri v2 工具链](https://v2.tauri.app/start/prerequisites/)。
 
 ```bash
+git clone https://github.com/techdou/prompt-pocket.git
+cd prompt-pocket
 npm ci
 npm run tauri:dev
 ```
@@ -66,14 +75,21 @@ npm run tauri:dev
 | `site/` | GitHub Pages 的公开静态资源 |
 | `.github/workflows/` | 自动测试、Release 打包和 Pages 发布 |
 
+### 验证与构建
+
 ```bash
 npm run verify
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 npx playwright install --only-shell chromium
 npm run test:browser
+npm run tauri:build
 ```
 
-Push 和 Pull Request 会在 GitHub Actions 自动运行桌面测试与打包。版本标签 `vX.Y.Z` 触发 Release，三平台安装包齐备后自动发布。`site/` 的变更推送到 `main` 后发布到 Pages。
+GitHub Actions 会在推送和提交拉取请求时运行测试与打包检查。版本标签 `vX.Y.Z` 触发 Release 流程。`site/` 存放项目网站，推送到 `main` 的网站改动会触发 GitHub Pages 流程。
+
+## 反馈问题
+
+如果遇到问题，请在 Issue 中说明系统、应用版本、复现步骤和错误提示。涉及同步时可一并说明所用后端。提交前请从日志和截图中移除账号、令牌、应用密码和私有提示词。[GitHub Issues](https://github.com/techdou/prompt-pocket/issues)
 
 ## English
 
@@ -84,7 +100,7 @@ Prompt Pocket is a local-first desktop prompt library. Press `Ctrl+Alt+P` to ope
 - Store prompts as local Markdown and optionally sync manually through GitHub or Nutstore WebDAV.
 - Get the installer for your platform from [Releases](https://github.com/techdou/prompt-pocket/releases/latest).
 
-For development, install Node.js 22.6+, Rust 1.89+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/), then run `npm ci` and `npm run tauri:dev`. Use `npm run verify`, `cargo test --manifest-path src-tauri/Cargo.toml --locked`, and `npm run test:browser` for checks.
+For development, install Node.js 22.6+, Rust 1.89+, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Clone this repository, run `npm ci`, then run `npm run tauri:dev`. The commands under [验证与构建](#验证与构建) cover tests and desktop builds.
 
 ## License
 

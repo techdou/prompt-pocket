@@ -1,27 +1,40 @@
 # Secrets and local credentials
 .env
 .env.*
+.env-*
 .envrc
+.direnv/
 *.pem
 *.key
 *.pfx
 *.p12
 *.crt
 *.cer
+*.ppk
+*.jks
+*.keystore
+*.kdbx
 *.token
+*.secret
 .npmrc
 .netrc
 _htpasswd
 secrets*
 credentials*
+.secrets/
+.credentials/
 .aws/
 .ssh/
 
 # Editor profiles and local development tools
 .vscode/
+.vscode-test/
 .idea/
 .vs/
+.fleet/
+.zed/
 *.iml
+*.sublime-workspace
 .history/
 .devcontainer/
 .omx/
@@ -31,6 +44,7 @@ credentials*
 .claude.json
 .agents/
 .cursor/
+.windsurf/
 .trae/
 .roo/
 .gemini/
@@ -44,10 +58,19 @@ continue/
 .github-bridge.json
 *-bridge.json
 
-# Internal documentation and development state
+# Local documents and working notes. The root README is public.
 *.md
+*.markdown
+*.mdx
+*.doc
+*.docx
+*.odt
+*.pdf
+*.ppt
+*.pptx
 !/README.md
-/docs/
+docs/
+/archive/
 drafts/
 notes/
 private/
@@ -56,15 +79,20 @@ dev/
 dev-notes/
 .archive/
 .research/
+/.worktrees/
 
 # Local application data
 PromptPocket-Data/
 PromptPocket/
+com.promptpocket.app/
 .recovery/
 .trash/
 .sync_meta.json
 .sync_deleted.json
 .first_run_done
+.order.json
+.category-order.json
+*.remote-conflict-*
 /config.json
 /preferences.json
 
@@ -75,6 +103,8 @@ build/
 coverage/
 test-results/
 playwright-report/
+playwright/.cache/
+.cache/
 .vite/
 .next/
 .nuxt/
@@ -82,6 +112,13 @@ playwright-report/
 /src-tauri/target/
 /src-tauri/gen/
 release-assets/
+/artifacts/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
 __pycache__/
 *.py[cod]
 .venv/
@@ -93,4 +130,6 @@ Thumbs.db
 desktop.ini
 *.log
 *.tmp
+*.bak
+*.dmp
 *~
