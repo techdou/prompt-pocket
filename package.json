@@ -24,7 +24,7 @@
     "katex": "^0.18.4",
     "marked": "^18.0.9",
     "marked-highlight": "^2.2.4",
-    "mermaid": "^11.16.1"
+    "mermaid": "^12.4.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",
